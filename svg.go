@@ -1,4 +1,35 @@
 // Package svg provides an API for generating Scalable Vector Graphics (SVG)
+// conforming to the W3C SVG 1.1 Recommendation.
+//
+// Design rationale:
+//   - Streaming API: Methods write directly to an io.Writer, avoiding large
+//     intermediate strings.
+//   - No explicit error returns: This preserves the upstream API. Callers that
+//     need write-error handling can use an io.Writer that records failures.
+//   - Single-file public API: Keeping the implementation in one file makes the
+//     fork easy to navigate and compare with upstream.
+//
+// Example usage:
+//
+//	package main
+//
+//	import (
+//		"os"
+//		"github.com/marcelmue/svgo"
+//	)
+//
+//	var canvas = svg.New(os.Stdout)
+//
+//	func main() {
+//		canvas.Startview(500, 500, 0, 0, 500, 500)
+//		canvas.Circle(250, 250, 100)
+//		canvas.End()
+//	}
+//
+// Standard references:
+// - http://www.w3.org/TR/SVG11/struct.html
+// - http://www.w3.org/TR/SVG11/shapes.html
+// - http://www.w3.org/TR/SVG11/coords.html
 package svg
 
 // package main
@@ -180,13 +211,25 @@ func (svg *SVG) Gtransform(s string) { svg.println(group("transform", s)) }
 
 // Translate begins coordinate translation
 // Standard Reference: http://www.w3.org/TR/SVG11/coords.html#TransformAttribute
+//
+// All following elements within the function body are drawn at the offset
+// coordinates. The translation is relative to the parent coordinate system,
+// similar to CSS transform: translate(x, y).
+//
+// Example: Draw a diagonal of squares.
+//
+//	for i := 0; i < 5; i++ {
+//		canvas.Translate(i*50, i*30, func() {
+//			canvas.Rect(0, 0, 20, 20)
+//		})
+//	}
 func (svg *SVG) Translate(x, y int, f func()) {
 	svg.Gtransform(translate(x, y))
 	f()
 	svg.gend()
 }
 
-// Translate begins coordinate translation
+// Translatef64 begins coordinate translation using floating-point coordinates.
 // Standard Reference: http://www.w3.org/TR/SVG11/coords.html#TransformAttribute
 func (svg *SVG) Translatef64(x, y float64, f func()) {
 	svg.Gtransform(translatef64(x, y))
@@ -243,6 +286,18 @@ func (svg *SVG) Rotate(r float64, f func()) {
 }
 
 // TranslateRotate translates the coordinate system to (x,y), then rotates to r degrees
+// Standard Reference: http://www.w3.org/TR/SVG11/coords.html#TransformAttribute
+//
+// Note: The translation happens first, THEN rotation. This is useful for
+// positioning rotated shapes or fans groups of icons around a center point.
+//
+// Example: Draw five circles in a circular arrangement.
+//
+//	for i := 0; i < 5; i++ {
+//		canvas.TranslateRotate(100, 100, float64(i)*72, func() {
+//			canvas.Circle(50, 0, 20)
+//		})
+//	}
 func (svg *SVG) TranslateRotate(x, y int, r float64, f func()) {
 	svg.Gtransform(translate(x, y) + " " + rotate(r))
 	f()
@@ -280,6 +335,19 @@ func (svg *SVG) ClipEnd() {
 
 // Def begins a defintion block.
 // Standard Reference: http://www.w3.org/TR/SVG11/struct.html#DefsElement
+//
+// Def defines reusable elements such as groups, markers, and patterns that can
+// be referenced later with Use. This lets repeated geometry be defined once and
+// reused throughout the document.
+//
+// Example:
+//
+//	canvas.Def(func() {
+//		canvas.Gid("circle", func() {
+//			canvas.Circle(0, 0, 20, "fill:blue")
+//		})
+//	})
+//	canvas.Use(100, 100, "#circle")
 func (svg *SVG) Def(f func()) {
 	svg.println(`<defs>`)
 
@@ -368,7 +436,7 @@ func (svg *SVG) Polygon(x []int, y []int, s ...string) {
 	svg.poly(x, y, "polygon", s...)
 }
 
-// Polygon draws a series of line segments using an array of x, y coordinates, with optional style.
+// Polygonf64 draws a polygon using floating-point x, y coordinates, with optional style.
 // Standard Reference: http://www.w3.org/TR/SVG11/shapes.html#PolygonElement
 func (svg *SVG) Polygonf64(x []float64, y []float64, s ...string) {
 	svg.polyf64(x, y, "polygon", s...)
